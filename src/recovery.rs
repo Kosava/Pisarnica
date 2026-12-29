@@ -134,18 +134,18 @@ pub struct Recovery {
     drafts: HashMap<u64, Draft>,
 }
 
-fn root() -> io::Result<PathBuf> {
+pub(crate) fn state_dir() -> io::Result<PathBuf> {
     let base = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
         .ok_or_else(|| io::Error::other("missing state directory"))?;
-    Ok(base.join(APP_NAME).join("recovery"))
+    Ok(base.join(APP_NAME))
 }
 
 impl Recovery {
     pub fn restore(&mut self, ed: &mut Editor) -> io::Result<()> {
-        self.scan(&root()?, ed)
+        self.scan(&state_dir()?.join("recovery"), ed)
     }
 
     fn scan(&mut self, base: &Path, ed: &mut Editor) -> io::Result<()> {
@@ -154,23 +154,8 @@ impl Recovery {
         }
         let mut error = None;
         for entry in fs::read_dir(base)? {
-            let entry = entry?;
-            if !entry.file_type()?.is_dir()
-                || !entry.file_name().as_encoded_bytes().starts_with(b"draft-")
-            {
-                continue;
-            }
-            let Some(draft) = Draft::lock(entry.path())? else {
-                continue;
-            };
-            if !draft.dir.join("data").try_exists()? {
-                continue;
-            }
-            match draft.restore(ed) {
-                Ok(id) => {
-                    self.drafts.insert(id, draft);
-                }
-                Err(e) => error = Some(e),
+            if let Err(e) = entry.and_then(|entry| self.restore_entry(entry, ed)) {
+                error = Some(e);
             }
         }
         if !self.drafts.is_empty() {
@@ -183,48 +168,76 @@ impl Recovery {
         error.map_or(Ok(()), Err)
     }
 
+    fn restore_entry(&mut self, entry: fs::DirEntry, ed: &mut Editor) -> io::Result<()> {
+        if !entry.file_type()?.is_dir()
+            || !entry.file_name().as_encoded_bytes().starts_with(b"draft-")
+        {
+            return Ok(());
+        }
+        let Some(draft) = Draft::lock(entry.path())? else {
+            return Ok(());
+        };
+        if draft.dir.join("data").try_exists()? {
+            let id = draft.restore(ed)?;
+            self.drafts.insert(id, draft);
+        }
+        Ok(())
+    }
+
     pub fn forget(&mut self, id: u64) {
-        if let Some(mut draft) = self.drafts.remove(&id) {
-            let _ = draft.finish();
-            if let Err(e) = fs::remove_dir_all(&draft.dir) {
-                eprintln!("Recovery cleanup: {e}");
-            }
+        if let Err(e) = self.remove(id) {
+            eprintln!("Recovery cleanup: {e}");
         }
     }
 
+    pub fn remove(&mut self, id: u64) -> io::Result<()> {
+        if let Some(draft) = self.drafts.get_mut(&id) {
+            let _ = draft.finish();
+            match fs::remove_dir_all(&draft.dir) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                result => result?,
+            }
+            self.drafts.remove(&id);
+        }
+        Ok(())
+    }
+
     pub fn tick(&mut self, ed: &Editor) -> io::Result<()> {
-        self.sync(&root()?, ed)
+        self.sync(&state_dir()?.join("recovery"), ed)
     }
 
     fn sync(&mut self, base: &Path, ed: &Editor) -> io::Result<()> {
         let mut error = None;
         for d in &ed.docs {
-            if !d.is_dirty() {
-                self.forget(d.id);
-                continue;
-            }
-            if let std::collections::hash_map::Entry::Vacant(slot) = self.drafts.entry(d.id) {
-                DirBuilder::new().mode(0o700).recursive(true).create(base)?;
-                let dir = base.join(format!(
-                    "draft-{}-{}-{}",
-                    std::process::id(),
-                    d.id,
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_nanos()
-                ));
-                DirBuilder::new().mode(0o700).create(&dir)?;
-                let Some(draft) = Draft::lock(dir)? else {
-                    continue;
-                };
-                slot.insert(draft);
-            }
-            if let Err(e) = self.drafts.get_mut(&d.id).unwrap().update(d) {
+            if let Err(e) = self.sync_document(base, d) {
                 error = Some(e);
             }
         }
         error.map_or(Ok(()), Err)
+    }
+
+    fn sync_document(&mut self, base: &Path, d: &Document) -> io::Result<()> {
+        if !d.recovery_enabled || !d.is_dirty() {
+            return self.remove(d.id);
+        }
+        if let std::collections::hash_map::Entry::Vacant(slot) = self.drafts.entry(d.id) {
+            DirBuilder::new().mode(0o700).recursive(true).create(base)?;
+            let dir = base.join(format!(
+                "draft-{}-{}-{}",
+                std::process::id(),
+                d.id,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos()
+            ));
+            DirBuilder::new().mode(0o700).create(&dir)?;
+            let Some(draft) = Draft::lock(dir)? else {
+                return Ok(());
+            };
+            slot.insert(draft);
+        }
+        self.drafts.get_mut(&d.id).unwrap().update(d)
     }
 }
 
@@ -287,6 +300,84 @@ mod tests {
         }
         assert_eq!(fs::read_dir(&base).unwrap().count(), 1);
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn bad_draft_does_not_block_valid_draft() {
+        let base = std::env::temp_dir().join(format!("pisarnica-bad-{}", std::process::id()));
+        for (name, data) in [
+            ("draft-corrupt", "invalid"),
+            ("draft-good", "P1 UTF-8 LF false 1 ok\nhello"),
+        ] {
+            fs::create_dir_all(base.join(name)).unwrap();
+            fs::write(base.join(name).join("data"), data).unwrap();
+        }
+        let mut ed = Editor::new(Config::default());
+        let mut recovery = Recovery::default();
+        assert!(recovery.scan(&base, &mut ed).is_err());
+        assert_eq!(ed.d().rope, "hello");
+        assert!(base.join("draft-corrupt/data").exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn unavailable_directory_and_full_disk_allow_retry() {
+        let base = std::env::temp_dir().join(format!("pisarnica-retry-{}", std::process::id()));
+        let mut ed = Editor::new(Config::default());
+        let mut recovery = Recovery::default();
+        ed.dm().insert_text("first");
+        fs::write(&base, "blocked").unwrap();
+        assert!(recovery.sync(&base, &ed).is_err());
+        fs::remove_file(&base).unwrap();
+        recovery.sync(&base, &ed).unwrap();
+        let draft = recovery.drafts.get_mut(&ed.d().id).unwrap();
+        draft.finish().unwrap();
+        // Simulate a failed background write without filling the real disk.
+        draft.writer = Some(std::thread::spawn(
+            || Err(io::ErrorKind::StorageFull.into()),
+        ));
+        while !draft.writer.as_ref().unwrap().is_finished() {
+            std::thread::yield_now();
+        }
+        ed.new_doc();
+        ed.dm().insert_text("second");
+        assert_eq!(
+            recovery.sync(&base, &ed).unwrap_err().kind(),
+            io::ErrorKind::StorageFull
+        );
+        assert_eq!(recovery.drafts.len(), 2);
+        recovery.sync(&base, &ed).unwrap();
+        for draft in recovery.drafts.values_mut() {
+            draft.finish().unwrap();
+            assert!(draft.version.is_some());
+            assert!(draft.dir.join("data").exists());
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn disabling_recovery_removes_only_the_selected_copy() {
+        let base = std::env::temp_dir().join(format!("pisarnica-private-{}", std::process::id()));
+        let mut ed = Editor::new(Config::default());
+        let mut recovery = Recovery::default();
+        ed.dm().insert_text("public");
+        ed.new_doc();
+        ed.dm().insert_text("private");
+        recovery.sync(&base, &ed).unwrap();
+        ed.dm().recovery_enabled = false;
+        recovery.remove(ed.d().id).unwrap();
+        ed.dm().insert_text(" more");
+        recovery.sync(&base, &ed).unwrap();
+        assert_eq!(fs::read_dir(&base).unwrap().count(), 1);
+        assert!(recovery.drafts.contains_key(&ed.docs[0].id));
+        assert!(!recovery.drafts.contains_key(&ed.d().id));
+        ed.dm().recovery_enabled = true;
+        recovery.sync(&base, &ed).unwrap();
+        assert_eq!(recovery.drafts.len(), 2);
+        for d in &ed.docs {
+            recovery.remove(d.id).unwrap();
+        }
+        fs::remove_dir(base).unwrap();
     }
 
     #[test]

@@ -21,6 +21,7 @@ mod highlight;
 mod input;
 mod search;
 mod recovery;
+mod session;
 
 slint::include_modules!();
 
@@ -82,6 +83,7 @@ struct App {
     ui: slint::Weak<AppWindow>,
     ed: RefCell<Editor>,
     recovery: RefCell<recovery::Recovery>,
+    session: Option<session::Slot>,
     /// Only one dialog-driven flow (open / save / close / quit) at a time.
     busy: Cell<bool>,
     base_font: Cell<f32>,
@@ -92,10 +94,30 @@ thread_local! {
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
 }
 
+// Winit caches the requested decoration flag even if the WM hides its frame.
+// Keep both requests in one event callback. Yielding between them lets Wayland
+// configure a temporary client frame and leaves its negative geometry offset.
+fn restore_frame(mut set_decorations: impl FnMut(bool)) {
+    set_decorations(false);
+    set_decorations(true);
+}
+
+#[test]
+fn restore_frame_finishes_before_next_dispatch() {
+    assert_eq!(Command::from_id("restore-frame"), Some(Command::RestoreFrame));
+    let mut requests = Vec::new();
+    for _ in 0..3 {
+        restore_frame(|enabled| requests.push(enabled));
+        assert_eq!(requests, [false, true]);
+        requests.clear();
+    }
+}
+
 impl App {
     fn refresh(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         let view = self.ed.borrow_mut().build_view();
+        ui.set_recovery_enabled(self.ed.borrow().d().recovery_enabled);
         bridge::apply_view(&ui, &view);
     }
 
@@ -195,6 +217,13 @@ impl App {
                 self.ed.borrow_mut().zoom_reset(base);
             }
             ToggleMenubar => ui.set_menubar_visible(!ui.get_menubar_visible()),
+            RestoreFrame => {
+                use slint::winit_030::WinitWindowAccessor;
+                ui.window().with_winit_window(|window| {
+                    restore_frame(|enabled| window.set_decorations(enabled));
+                    window.request_redraw();
+                });
+            }
             Copy => {
                 let text = self.ed.borrow().copy_text();
                 if let Some(t) = text {
@@ -232,6 +261,8 @@ impl App {
                     check_external: cfg.editor.check_external_changes,
                     show_menubar: ui.get_menubar_visible(),
                     word_wrap: cfg.editor.word_wrap,
+                    remember_session: cfg.editor.remember_session,
+                    recovery_seconds: cfg.editor.recovery_seconds as i32,
                 });
             }
             ThemeDark | ThemeLight => {
@@ -254,6 +285,20 @@ impl App {
                         }
                     }
                     None => self.ed.borrow_mut().flash("Cannot create the config file"),
+                }
+            }
+            ToggleRecovery => {
+                let mut ed = self.ed.borrow_mut();
+                let d = ed.dm();
+                d.recovery_enabled = !d.recovery_enabled;
+                if d.recovery_enabled {
+                    ed.flash("Recovery enabled for this tab");
+                } else {
+                    let result = self.recovery.borrow_mut().remove(d.id);
+                    match result {
+                        Ok(()) => ed.flash("Recovery off. Copy removed. Tab excluded from next session."),
+                        Err(e) => ed.flash(format!("Recovery off. Could not delete copy: {e}")),
+                    }
                 }
             }
             ReloadFile => self.ed.borrow_mut().reload_active(None),
@@ -356,6 +401,14 @@ async fn save_flow(app: Rc<App>, id: u64, force_dialog: bool) -> bool {
 
 /// Returns true if the document was closed (saved or discarded), false if cancelled.
 async fn close_flow(app: Rc<App>, id: u64) -> bool {
+    if !confirm_close(app.clone(), id).await { return false; }
+    app.recovery.borrow_mut().forget(id);
+    app.ed.borrow_mut().remove_doc(id);
+    app.refresh();
+    true
+}
+
+async fn confirm_close(app: Rc<App>, id: u64) -> bool {
     let (dirty, title) = {
         let ed = app.ed.borrow();
         match ed.doc_by_id(id) {
@@ -392,20 +445,25 @@ async fn close_flow(app: Rc<App>, id: u64) -> bool {
             _ => return false,
         }
     }
-    app.recovery.borrow_mut().forget(id);
-    app.ed.borrow_mut().remove_doc(id);
-    app.refresh();
     true
 }
 
 async fn quit_flow(app: Rc<App>) {
+    let active = app.ed.borrow().d().id;
     let dirty_ids: Vec<u64> = app.ed.borrow().docs.iter().filter(|d| d.is_dirty()).map(|d| d.id).collect();
     for id in dirty_ids {
-        if !close_flow(app.clone(), id).await {
-            return;
-        }
+        if !confirm_close(app.clone(), id).await { return; }
     }
-    for d in &app.ed.borrow().docs { app.recovery.borrow_mut().forget(d.id); }
+    // Save As may have assigned a path during confirmation.
+    let ed = app.ed.borrow();
+    if let Some(slot) = &app.session {
+        let mut snapshot = session::Snapshot::default();
+        if ed.cfg.editor.remember_session {
+            for d in &ed.docs { snapshot.push(d, active); }
+        }
+        if let Err(e) = slot.save(&snapshot) { eprintln!("Session save failed: {e}"); }
+    }
+    for d in &ed.docs { app.recovery.borrow_mut().forget(d.id); }
     let _ = slint::quit_event_loop();
 }
 
@@ -445,6 +503,7 @@ fn main() -> Result<(), slint::PlatformError> {
         config_path: cli.config.clone(),
         ed: RefCell::new(Editor::new(cfg)),
         recovery: RefCell::default(),
+        session: session::Slot::acquire().map_err(|e| eprintln!("Session unavailable: {e}")).ok(),
         busy: Cell::new(false),
     });
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
@@ -553,6 +612,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 cfg.editor.check_external_changes = d.check_external;
                 cfg.ui.show_menubar = d.show_menubar;
                 cfg.editor.word_wrap = d.word_wrap;
+                cfg.editor.remember_session = d.remember_session;
+                cfg.editor.recovery_seconds = d.recovery_seconds.clamp(1, 60) as u64;
                 ed.apply_config(cfg.clone());
                 cfg
             };
@@ -561,6 +622,15 @@ fn main() -> Result<(), slint::PlatformError> {
             let (pal, _) = cfg.palette();
             bridge::apply_theme(&ui, &pal, &cfg);
             ui.set_menubar_visible(cfg.ui.show_menubar);
+            if !cfg.editor.remember_session {
+                if let Some(slot) = &a.session {
+                    if let Err(e) = slot.clear() {
+                        a.ed.borrow_mut().flash(format!("Session cleanup failed: {e}"));
+                        a.refresh();
+                        return;
+                    }
+                }
+            }
             a.ed.borrow_mut().flash("Preferences saved");
             a.refresh();
         });
@@ -650,7 +720,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let backup = slint::Timer::default();
     {
         let a = app.clone();
-        backup.start(slint::TimerMode::Repeated, Duration::from_secs(5), move || {
+        let mut elapsed = 0;
+        backup.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
+            elapsed += 1;
+            if elapsed < a.ed.borrow().cfg.editor.recovery_seconds { return; }
+            elapsed = 0;
             let result = a.recovery.borrow_mut().tick(&a.ed.borrow());
             if let Err(e) = result {
                 a.ed.borrow_mut().flash(format!("Recovery backup failed: {e}"));
@@ -668,17 +742,26 @@ fn main() -> Result<(), slint::PlatformError> {
             let mut errors = Vec::new();
             {
                 let mut ed = a.ed.borrow_mut();
+                if ed.cfg.editor.remember_session {
+                    if let Some(slot) = &a.session {
+                        match slot.restore(&mut ed) {
+                            Ok(0) => (),
+                            Ok(n) => errors.push(format!("Skipped {n} unavailable session file(s)")),
+                            Err(e) => errors.push(format!("Session restore failed: {e}")),
+                        }
+                    }
+                }
                 for (p, line) in &targets {
                     match ed.open_path(p, *line) {
                         Ok(()) => {
                             first.get_or_insert(ed.active);
+                            if line.is_some() { first = Some(ed.active); }
                         }
                         Err(e) => errors.push(e),
                     }
                 }
                 if let Some(i) = first {
                     ed.switch_to(i);
-                    ed.ensure_cursor_visible();
                 }
                 if let Err(e) = a.recovery.borrow_mut().restore(&mut ed) {
                     errors.push(format!("Recovery failed: {e}"));

@@ -114,6 +114,8 @@ export component PrefsDialog inherits Rectangle {
     property <bool> check-external;
     property <bool> show-menubar;
     property <bool> word-wrap;
+    property <bool> remember-session;
+    property <int> recovery-seconds;
 
     public function load(d: PrefsData) {
         root.dark = d.dark;
@@ -127,6 +129,8 @@ export component PrefsDialog inherits Rectangle {
         root.check-external = d.check-external;
         root.show-menubar = d.show-menubar;
         root.word-wrap = d.word-wrap;
+        root.remember-session = d.remember-session;
+        root.recovery-seconds = d.recovery-seconds;
     }
 
     background: #00000088;
@@ -185,6 +189,8 @@ export component PrefsDialog inherits Rectangle {
             Row { label: "Syntax highlighting"; Check { x: 190px; y: 6px; checked <=> root.syntax; } }
             Row { label: "Detect external changes"; Check { x: 190px; y: 6px; checked <=> root.check-external; } }
             Row { label: "Word wrap"; Check { x: 190px; y: 6px; checked <=> root.word-wrap; } }
+            Row { label: "Remember session"; Check { x: 190px; y: 6px; checked <=> root.remember-session; } }
+            Row { label: "Recovery interval (s)"; Stepper { x: 190px; y: 4px; value <=> root.recovery-seconds; min: 1; max: 60; } }
             Row { label: "Show menu bar"; Check { x: 190px; y: 6px; checked <=> root.show-menubar; } }
 
             Rectangle { height: 8px; }
@@ -210,6 +216,8 @@ export component PrefsDialog inherits Rectangle {
                             check-external: root.check-external,
                             show-menubar: root.show-menubar,
                             word-wrap: root.word-wrap,
+                            remember-session: root.remember-session,
+                            recovery-seconds: root.recovery-seconds,
                         });
                     }
                 }

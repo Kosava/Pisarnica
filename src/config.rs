@@ -60,6 +60,8 @@ pub struct EditorConfig {
     pub check_external_changes: bool,
     /// Soft-wrap long lines at the window edge.
     pub word_wrap: bool,
+    pub remember_session: bool,
+    pub recovery_seconds: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -98,6 +100,8 @@ impl Default for EditorConfig {
             syntax_highlighting: true,
             check_external_changes: true,
             word_wrap: false,
+            remember_session: false,
+            recovery_seconds: 5,
         }
     }
 }
@@ -150,6 +154,7 @@ impl Config {
 
     fn sanitize(&mut self) {
         self.editor.tab_width = self.editor.tab_width.clamp(1, 16);
+        self.editor.recovery_seconds = self.editor.recovery_seconds.clamp(1, 60);
         self.font.size = self.font.size.clamp(6.0, 72.0);
         self.ui.font_size = self.ui.font_size.clamp(8.0, 32.0);
         self.ui.window_width = self.ui.window_width.clamp(320, 10_000);
@@ -197,6 +202,8 @@ pub struct State {
     pub show_menubar: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub word_wrap: Option<bool>,
+    pub remember_session: Option<bool>,
+    pub recovery_seconds: Option<u64>,
 }
 
 impl State {
@@ -235,6 +242,8 @@ impl State {
         s.check_external_changes = Some(cfg.editor.check_external_changes);
         s.show_menubar = Some(cfg.ui.show_menubar);
         s.word_wrap = Some(cfg.editor.word_wrap);
+        s.remember_session = Some(cfg.editor.remember_session);
+        s.recovery_seconds = Some(cfg.editor.recovery_seconds);
         s
     }
     fn apply(self, cfg: &mut Config) {
@@ -249,6 +258,8 @@ impl State {
         if let Some(v) = self.check_external_changes { cfg.editor.check_external_changes = v; }
         if let Some(v) = self.show_menubar { cfg.ui.show_menubar = v; }
         if let Some(v) = self.word_wrap { cfg.editor.word_wrap = v; }
+        if let Some(v) = self.remember_session { cfg.editor.remember_session = v; }
+        if let Some(v) = self.recovery_seconds { cfg.editor.recovery_seconds = v.clamp(1, 60); }
     }
 }
 
@@ -420,6 +431,8 @@ highlight_current_line = true
 syntax_highlighting = true
 check_external_changes = true
 word_wrap = false          # soft-wrap long lines (View > Word Wrap)
+remember_session = false
+recovery_seconds = 5
 
 [theme]
 mode = "dark"            # "dark" | "light"  (View > Theme saves your choice to state.toml, which wins over this)

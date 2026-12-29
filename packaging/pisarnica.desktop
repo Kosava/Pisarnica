@@ -6,6 +6,6 @@ Comment=Tiny, fast plain-text and code editor
 Exec=pisarnica %F
 Icon=pisarnica
 Terminal=false
-Categories=Utility;TextEditor;Development;
+Categories=Utility;TextEditor;
 MimeType=text/plain;text/markdown;text/x-csrc;text/x-c++src;text/x-rust;text/x-python;text/x-shellscript;application/json;application/toml;application/x-yaml;application/xml;
 StartupWMClass=pisarnica

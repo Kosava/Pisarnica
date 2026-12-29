@@ -38,6 +38,7 @@ export component AppWindow inherits Window {
     in property <float> thumb-size: 1;
     in property <float> hthumb-pos: 0;
     in property <float> hthumb-size: 1;
+    in property <bool> recovery-enabled: true;
     in property <bool> wrap-on: false;
     in property <int> activity;
     in property <string> banner-text;
@@ -118,11 +119,12 @@ export component AppWindow inherits Window {
         { id: "convert-iso-8859-2", label: "Convert to ISO-8859-2" }
     ];
     property <[MenuEntry]> file-menu: [
-        { id: "new", label: "New", shortcut: "Ctrl+N" },
+        { id: "new", label: "New Tab", shortcut: "Ctrl+T" },
         { id: "open", label: "Open…", shortcut: "Ctrl+O" },
         { id: "save", label: "Save", shortcut: "Ctrl+S" },
         { id: "save-as", label: "Save As…", shortcut: "Ctrl+Shift+S" },
         { separator: true },
+        { id: "toggle-recovery", label: "Recovery Copies for This Tab", checked: root.recovery-enabled },
         { id: "reload-file", label: "Reload from Disk" },
         { id: "close-tab", label: "Close Tab", shortcut: "Ctrl+W" },
         { id: "quit", label: "Quit", shortcut: "Ctrl+Q" },
@@ -157,6 +159,7 @@ export component AppWindow inherits Window {
         { separator: true },
         { id: "toggle-wrap", label: "Word Wrap", shortcut: "Alt+Z", checked: root.wrap-on },
         { id: "toggle-menubar", label: "Toggle Menu Bar", shortcut: "Ctrl+Shift+M" },
+        { id: "restore-frame", label: "Restore Window Decorations" },
         { id: "toggle-eol", label: "Toggle LF / CRLF" },
         { id: "toggle-indent", label: "Toggle Spaces / Tabs" },
         { separator: true },

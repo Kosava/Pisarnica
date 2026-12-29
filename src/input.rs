@@ -51,6 +51,7 @@ pub enum Command {
     ZoomOut,
     ZoomReset,
     ToggleMenubar,
+    RestoreFrame,
     Undo,
     Redo,
     Cut,
@@ -64,6 +65,7 @@ pub enum Command {
     ToggleLineEnding,
     ToggleIndent,
     ReloadConfig,
+    ToggleRecovery,
     ReloadFile,
     ReopenAs(&'static encoding_rs::Encoding),
     ConvertTo(&'static encoding_rs::Encoding),
@@ -104,9 +106,11 @@ impl Command {
             "zoom-out" => ZoomOut,
             "zoom-reset" => ZoomReset,
             "toggle-menubar" => ToggleMenubar,
+            "restore-frame" => RestoreFrame,
             "toggle-eol" => ToggleLineEnding,
             "toggle-indent" => ToggleIndent,
             "reload-config" => ReloadConfig,
+            "toggle-recovery" => ToggleRecovery,
             "reload-file" => ReloadFile,
             "reopen-utf-8" => ReopenAs(encoding_rs::UTF_8),
             "reopen-windows-1250" => ReopenAs(encoding_rs::WINDOWS_1250),
@@ -179,7 +183,7 @@ impl Command {
             Key::Char(s) => {
                 let c = ctrl_letter(s)?;
                 let cmd = match (c, ev.shift) {
-                    ('n', _) => New,
+                    ('n', _) | ('t', false) => New,
                     ('o', _) => Open,
                     ('s', false) => Save,
                     ('s', true) => SaveAs,
@@ -231,6 +235,17 @@ mod tests {
     }
     fn ch(s: &str) -> Key {
         Key::Char(s.into())
+    }
+
+    #[test]
+    fn new_tab_shortcuts() {
+        for editor in [true, false] {
+            for key in ["t", "T", "n"] {
+                assert_eq!(Command::from_key(&ev(ch(key), true, false, false), editor), Some(Command::New));
+            }
+        }
+        assert_eq!(Command::from_key(&ev(ch("t"), false, false, false), true), None);
+        assert_eq!(Command::from_key(&ev(ch("t"), true, true, false), true), None);
     }
 
     #[test]

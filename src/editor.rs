@@ -257,6 +257,10 @@ impl Editor {
     }
 
     pub fn open_path(&mut self, path: &Path, line: Option<usize>) -> Result<(), String> {
+        self.open_encoded(path, line, None)
+    }
+
+    pub fn open_encoded(&mut self, path: &Path, line: Option<usize>, requested: Option<&'static encoding_rs::Encoding>) -> Result<(), String> {
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         let canon = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
         let existing = self
@@ -268,7 +272,10 @@ impl Editor {
         } else {
             let id = self.next_id;
             self.next_id += 1;
-            let doc = Document::open(id, &path, &self.cfg.editor)?;
+            let doc = match requested {
+                Some(enc) => Document::open_encoded(id, &path, &self.cfg.editor, Some(enc))?,
+                None => Document::open(id, &path, &self.cfg.editor)?,
+            };
             let created = !path.exists();
             let encoding = doc.encoding;
             if self.docs.len() == 1 && self.docs[0].is_pristine() {
@@ -280,7 +287,7 @@ impl Editor {
             }
             if created {
                 self.flash(format!("New file: {}", path.display()));
-            } else if encoding != encoding_rs::UTF_8 {
+            } else if requested.is_none() && encoding != encoding_rs::UTF_8 {
                 self.flash(format!("Assumed {}. Use Encoding to reopen.", encoding.name()));
             }
         }

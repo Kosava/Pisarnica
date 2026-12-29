@@ -12,6 +12,7 @@ slint = { version = "1.19", default-features = false, features = [
     "std",
     "compat-1-2",
     "backend-winit",
+    "unstable-winit-030",
     "backend-winit-x11",
     "backend-winit-wayland",
     "renderer-femtovg",

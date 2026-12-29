@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/icon-128.png" width="96" height="96" alt="Ikona Pisarnice">
   <h1>Pisarnica</h1>
-  <p>Editor teksta i izvornog koda za Linux, napisan u Rustu uz Slint.</p>
+  <p>A lightweight text and code editor for Linux, built with Rust and Slint.</p>
   <p><a href="#instalacija">Instalacija</a> · <a href="#prečice">Prečice</a> · <a href="#podešavanja">Podešavanja</a> · <a href="TODO.md">Plan razvoja</a></p>
 </div>
 
@@ -91,7 +91,8 @@ na disku pre upisa. Izaberi **Save As** za zasebnu kopiju ili **Keep my version*
 pa **Save** ako želiš da upišeš svoju verziju preko one na disku.
 **Reload** učitava sadržaj sa diska samo kada nema nesačuvanih izmena.
 
-Svakih pet sekundi Pisarnica proverava izmenjene dokumente i u pozadini
+U **Edit → Preferences → Recovery interval (s)** izaberi interval od 1 do 60
+sekundi. Pisarnica podrazumevano svakih pet sekundi proverava izmene i u pozadini
 zapisuje kopije za oporavak. Posle prekida rada otvori tab **Recovered**,
 pregledaj tekst i sačuvaj ga pomoću **Save As**. Original se pri oporavku ne menja.
 Izmene posle poslednjeg završenog upisa mogu biti izgubljene.
@@ -99,13 +100,17 @@ Izmene posle poslednjeg završenog upisa mogu biti izgubljene.
 Kopije sadrže nešifrovan tekst i čuvaju se u privatnom direktorijumu
 `${XDG_STATE_HOME:-$HOME/.local/state}/pisarnica/recovery/`.
 Uspešno čuvanje ili namerno odbacivanje izmena uklanja kopiju.
-Oporavak ne vraća uredno zatvorene tabove.
+Za osetljiv dokument isključi **File → Recovery Copies for This Tab**.
+Pisarnica tada uklanja postojeću kopiju tog taba i preskače ga pri sledećem
+čuvanju sesije. Original ostaje na disku. Podešavanje važi samo za taj tab.
+Kada ponovo otvoriš fajl, kopije su opet uključene.
 
 ## Prečice
 
 | Radnja | Tasteri |
 | --- | --- |
-| Novi dokument / otvaranje | `Ctrl+N` / `Ctrl+O` |
+| Novi prazan tab | `Ctrl+T` ili `Ctrl+N` |
+| Otvaranje dokumenta | `Ctrl+O` |
 | Sačuvaj / sačuvaj kao | `Ctrl+S` / `Ctrl+Shift+S` |
 | Zatvori tab / izađi iz programa | `Ctrl+W` / `Ctrl+Q` |
 | Sledeći / prethodni tab | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
@@ -126,6 +131,18 @@ Podrazumevani direktorijum je `${XDG_CONFIG_HOME:-$HOME/.config}/pisarnica/`.
 Vrednosti sačuvane kroz interfejs u `state.toml` imaju prednost nad odgovarajućim
 stavkama u `config.toml`, čak i uz opciju `--config`.
 
+Uključi **Edit → Preferences → Remember session** za vraćanje tabova posle
+urednog izlaska. Opcija je podrazumevano isključena. Pisarnica pamti putanje,
+redosled, aktivni tab, kodiranje, kursor i pomeraj prikaza u
+`${XDG_STATE_HOME:-$HOME/.local/state}/pisarnica/sessions/`. Svaki otvoreni prozor
+koristi zaseban direktorijum. Isključivanje opcije briše sesiju tog prozora.
+Oporavak posle pada radi nezavisno. Odbačene izmene se ne čuvaju u sesiji.
+
+Ako sakriješ okvir prozora, izaberi **View → Restore Window Decorations**.
+Za skriveni meni koristi **Ctrl+Shift+M**. Ako upravljač prozora ignoriše zahtev,
+u labwc sa podrazumevanim prečicama otvori meni prozora preko **Alt+Space**
+i uključi dekoracije.
+
 Primer podešavanja za pisanje teksta u svetloj temi
 
 ```toml
@@ -135,6 +152,8 @@ size = 16
 
 [editor]
 word_wrap = true
+remember_session = true
+recovery_seconds = 5
 tab_width = 4
 insert_spaces = true
 

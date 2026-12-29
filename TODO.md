@@ -3,17 +3,16 @@
 Ovo je predlog redosleda rada. Označene stavke već postoje u programu.
 Uputstvo za instalaciju i korišćenje nalazi se u [README.md](README.md).
 
-## 1. Sledeći korak — nastavak prethodne sesije
+## 1. Nastavak prethodne sesije
 
-Cilj je da korisnik posle urednog zatvaranja može da nastavi rad na istom
-mestu. Oporavak posle pada treba da radi i kada je pamćenje sesije isključeno.
+Opcija **Remember session** je podrazumevano isključena. Oporavak posle pada radi nezavisno.
 
-- [ ] Dodati opciju za pamćenje sesije u **Edit → Preferences** i u TOML konfiguraciju.
-- [ ] Sačuvati redosled tabova, aktivni tab, putanje, kodiranje, položaj kursora i pomeraj prikaza. Snimiti stanje pre uklanjanja tabova pri izlasku.
-- [ ] Pri pokretanju spojiti prethodnu sesiju sa fajlovima iz komandne linije bez duplih tabova. Prednost dati eksplicitnom skoku na red.
-- [ ] Preskočiti obrisane ili nedostupne fajlove uz kratko obaveštenje. Ako je fajl skraćen, postaviti kursor na najbližu važeću poziciju.
-- [ ] Razdvojiti sesije istovremeno otvorenih prozora i sprečiti da jedan prozor obriše stanje drugog.
-- [ ] Proveriti da se namerno odbačene izmene ne vraćaju i da se oporavljena kopija može pregledati odvojeno od originala.
+- [x] Dodati opciju za pamćenje sesije u **Edit → Preferences** i u TOML konfiguraciju.
+- [x] Sačuvati redosled tabova, aktivni tab, putanje, kodiranje, položaj kursora i pomeraj prikaza. Snimiti stanje pre uklanjanja tabova pri izlasku.
+- [x] Pri pokretanju spojiti prethodnu sesiju sa fajlovima iz komandne linije bez duplih tabova. Prednost dati eksplicitnom skoku na red.
+- [x] Preskočiti obrisane ili nedostupne fajlove uz kratko obaveštenje. Ako je fajl skraćen, postaviti kursor na najbližu važeću poziciju.
+- [x] Razdvojiti sesije istovremeno otvorenih prozora i sprečiti da jedan prozor obriše stanje drugog.
+- [x] Proveriti da se namerno odbačene izmene ne vraćaju i da se oporavljena kopija može pregledati odvojeno od originala.
 
 **Ručna provera** — Otvori tri fajla, promeni redosled tabova i postavi kursor
 u sredinu drugog fajla. Zatvori program, skrati taj fajl i pokreni Pisarnicu
@@ -21,8 +20,8 @@ sa putanjom trećeg fajla. Proveri redosled, položaj kursora i broj tabova.
 
 ## 2. Pouzdanost i privatnost
 
-- [ ] Omogućiti podešavanje intervala oporavka i isključivanje kopija za osetljive dokumente. Jasno prikazati šta se dešava sa postojećim kopijama.
-- [ ] Dodati testove za pun disk, nedostupan direktorijum i oštećenu kopiju. Greška jednog dokumenta ne sme sprečiti oporavak ostalih.
+- [x] Omogućiti podešavanje intervala oporavka i isključivanje kopija za osetljive dokumente. Jasno prikazati šta se dešava sa postojećim kopijama.
+- [x] Dodati testove za pun disk (simulirana greška upisa), nedostupan direktorijum i oštećenu kopiju. Greška jednog dokumenta ne sme sprečiti oporavak ostalih.
 - [ ] Proveriti promenu originala tokom samog upisa velikog fajla, između početne provere i konačnog preimenovanja.
 - [ ] Dodati potvrdu za ponovno učitavanje dokumenta sa izmenama. Otkazivanje mora sačuvati tekst, selekciju i istoriju izmena.
 - [ ] Ponuditi čuvanje kopije direktno iz upozorenja o spoljnoj izmeni.

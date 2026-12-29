@@ -51,6 +51,7 @@ pub struct Document {
     pub id: u64,
     pub rope: Rope,
     pub path: Option<PathBuf>,
+    pub recovery_enabled: bool,
     pub recovered: Option<String>,
     pub untitled_n: u32,
     pub cursor: usize,
@@ -59,6 +60,7 @@ pub struct Document {
     pub line_ending: LineEnding,
     pub bom: bool,
     pub encoding: &'static encoding_rs::Encoding,
+    pub disk_encoding: &'static encoding_rs::Encoding,
     pub tab_width: usize,
     pub insert_spaces: bool,
     undo: Vec<UndoEntry>,
@@ -152,6 +154,7 @@ impl Document {
             id,
             rope: Rope::new(),
             path: None,
+            recovery_enabled: true,
             recovered: None,
             untitled_n,
             cursor: 0,
@@ -160,6 +163,7 @@ impl Document {
             line_ending: LineEnding::Lf,
             bom: false,
             encoding: encoding_rs::UTF_8,
+            disk_encoding: encoding_rs::UTF_8,
             tab_width: cfg.tab_width,
             insert_spaces: cfg.insert_spaces,
             undo: Vec::new(),
@@ -180,13 +184,18 @@ impl Document {
 
     /// Open a file. A path that does not exist yet yields an empty, named document.
     pub fn open(id: u64, path: &Path, cfg: &EditorConfig) -> Result<Document, String> {
+        Self::open_encoded(id, path, cfg, None)
+    }
+
+    pub fn open_encoded(id: u64, path: &Path, cfg: &EditorConfig, encoding: Option<&'static encoding_rs::Encoding>) -> Result<Document, String> {
         let mut d = Document::new_empty(id, 0, cfg);
-        if path.exists() {
-            let l = fileio::read_text(path, None)?;
+        if encoding.is_some() || path.exists() {
+            let l = fileio::read_text(path, encoding)?;
             d.rope = Rope::from_str(&l.text);
             d.line_ending = l.line_ending;
             d.bom = l.bom;
             d.encoding = l.encoding;
+            d.disk_encoding = l.encoding;
             d.disk = DiskStamp::of(path);
         }
         d.path = Some(path.to_path_buf());
@@ -918,6 +927,7 @@ impl Document {
             self.hl.set_path(Some(&target));
         }
         self.recovered = None;
+        self.disk_encoding = self.encoding;
         self.disk = DiskStamp::of(&target);
         self.external = None;
         self.mark_saved();
@@ -964,6 +974,7 @@ impl Document {
         self.clean_depth = Some(0);
         self.extra_dirty = false;
         self.barrier = false;
+        self.disk_encoding = self.encoding;
         self.disk = DiskStamp::of(&path);
         self.external = None;
         self.rev += 1;
