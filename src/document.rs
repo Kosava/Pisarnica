@@ -43,7 +43,7 @@ struct Txn {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum External {
-    Modified,
+    Modified(DiskStamp),
     Deleted,
 }
 
@@ -51,6 +51,7 @@ pub struct Document {
     pub id: u64,
     pub rope: Rope,
     pub path: Option<PathBuf>,
+    pub recovered: Option<String>,
     pub untitled_n: u32,
     pub cursor: usize,
     pub anchor: usize,
@@ -151,6 +152,7 @@ impl Document {
             id,
             rope: Rope::new(),
             path: None,
+            recovered: None,
             untitled_n,
             cursor: 0,
             anchor: 0,
@@ -195,7 +197,19 @@ impl Document {
 
     // ---- basic queries ----------------------------------------------------
 
+    pub fn mark_recovered(&mut self, title: String) {
+        self.recovered = Some(title);
+        self.extra_dirty = true;
+        self.rev += 1;
+        if self.len_chars() > MAX_HIGHLIGHT_CHARS {
+            self.hl.set_enabled(false);
+        }
+    }
+
     pub fn title(&self) -> String {
+        if let Some(title) = &self.recovered {
+            return format!("Recovered — {title}");
+        }
         match &self.path {
             Some(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string()),
             None => format!("Untitled {}", self.untitled_n.max(1)),
@@ -862,6 +876,19 @@ impl Document {
 
     pub fn save(&mut self, path: Option<PathBuf>) -> Result<(), String> {
         let target = path.or_else(|| self.path.clone()).ok_or_else(|| "no file name".to_string())?;
+        // Check even when background polling is off, including Save As via a symlink.
+        let same_file = self.path.as_ref().is_some_and(|path| {
+            path == &target || matches!(
+                (path.canonicalize(), target.canonicalize()),
+                (Ok(a), Ok(b)) if a == b
+            )
+        });
+        if same_file {
+            self.check_external();
+            if self.external.is_some() {
+                return Err("File changed on disk. Choose Keep my version or Save As.".into());
+            }
+        }
         let rope = &self.rope;
         let crlf = self.line_ending == LineEnding::CrLf;
         let encoding = self.encoding;
@@ -890,6 +917,7 @@ impl Document {
             self.path = Some(target.clone());
             self.hl.set_path(Some(&target));
         }
+        self.recovered = None;
         self.disk = DiskStamp::of(&target);
         self.external = None;
         self.mark_saved();
@@ -898,35 +926,25 @@ impl Document {
 
     /// Poll the disk. Returns true if the banner state changed.
     pub fn check_external(&mut self) -> bool {
-        if self.external.is_some() {
-            return false;
-        }
         let Some(path) = &self.path else { return false };
-        match DiskStamp::of(path) {
-            Some(now) => {
-                if self.disk.is_some() && self.disk != Some(now) {
-                    self.external = Some(External::Modified);
-                    true
-                } else {
-                    false
-                }
-            }
-            None => {
-                if self.disk.is_some() {
-                    self.external = Some(External::Deleted);
-                    true
-                } else {
-                    false
-                }
-            }
-        }
+        let now = DiskStamp::of(path);
+        let previous = self.external;
+        self.external = if now == self.disk {
+            None
+        } else {
+            Some(now.map_or(External::Deleted, External::Modified))
+        };
+        previous != self.external
     }
 
-    /// "Keep my version": stop nagging until the file changes again.
+    /// Acknowledge only the version that triggered the warning.
     pub fn ignore_external(&mut self) {
-        self.disk = self.path.as_deref().and_then(DiskStamp::of);
-        self.external = None;
-        self.extra_dirty = true; // buffer now differs from disk
+        self.disk = match self.external.take() {
+            Some(External::Modified(stamp)) => Some(stamp),
+            Some(External::Deleted) => None,
+            None => return,
+        };
+        self.extra_dirty = true;
     }
 
     pub fn reload(&mut self, encoding: Option<&'static encoding_rs::Encoding>) -> Result<(), String> {
@@ -1213,6 +1231,33 @@ mod tests {
     }
 
     #[test]
+    fn save_checks_disk_without_polling() {
+        let p = std::env::temp_dir().join(format!("pisarnica-conflict-{}", std::process::id()));
+        std::fs::write(&p, "one").unwrap();
+        let mut d = Document::open(1, &p, &EditorConfig::default()).unwrap();
+        d.insert_text("local ");
+        let replacement = p.with_extension("new");
+        std::fs::write(&replacement, "two").unwrap();
+        std::fs::rename(&replacement, &p).unwrap();
+        assert!(d.save(None).is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "two");
+        std::fs::write(&p, "three").unwrap();
+        d.ignore_external();
+        assert!(d.save(None).is_err());
+        assert!(d.is_dirty());
+        d.ignore_external();
+        d.save(None).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "local one");
+        std::fs::remove_file(&p).unwrap();
+        assert!(d.save(None).is_err());
+        assert!(!p.exists());
+        let copy = p.with_extension("copy");
+        d.save(Some(copy.clone())).unwrap();
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "local one");
+        std::fs::remove_file(copy).unwrap();
+    }
+
+    #[test]
     fn external_change_detection() {
         let dir = std::env::temp_dir().join(format!("pisarnica-ext-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1223,7 +1268,7 @@ mod tests {
         assert!(!d.check_external());
         std::fs::write(&p, "version two").unwrap(); // size changes -> detected regardless of mtime granularity
         assert!(d.check_external());
-        assert_eq!(d.external, Some(External::Modified));
+        assert!(matches!(d.external, Some(External::Modified(_))));
         d.reload(None).unwrap();
         assert_eq!(text(&d), "version two");
         assert!(!d.is_dirty());

@@ -20,6 +20,7 @@ mod fileio;
 mod highlight;
 mod input;
 mod search;
+mod recovery;
 
 slint::include_modules!();
 
@@ -80,6 +81,7 @@ fn parse_targets(args: &[String]) -> Vec<(PathBuf, Option<usize>)> {
 struct App {
     ui: slint::Weak<AppWindow>,
     ed: RefCell<Editor>,
+    recovery: RefCell<recovery::Recovery>,
     /// Only one dialog-driven flow (open / save / close / quit) at a time.
     busy: Cell<bool>,
     base_font: Cell<f32>,
@@ -340,6 +342,7 @@ async fn save_flow(app: Rc<App>, id: u64, force_dialog: bool) -> bool {
     let res = app.ed.borrow_mut().save_doc(id, Some(path));
     match res {
         Ok(()) => {
+            app.recovery.borrow_mut().forget(id);
             app.refresh();
             true
         }
@@ -389,6 +392,7 @@ async fn close_flow(app: Rc<App>, id: u64) -> bool {
             _ => return false,
         }
     }
+    app.recovery.borrow_mut().forget(id);
     app.ed.borrow_mut().remove_doc(id);
     app.refresh();
     true
@@ -401,6 +405,7 @@ async fn quit_flow(app: Rc<App>) {
             return;
         }
     }
+    for d in &app.ed.borrow().docs { app.recovery.borrow_mut().forget(d.id); }
     let _ = slint::quit_event_loop();
 }
 
@@ -439,6 +444,7 @@ fn main() -> Result<(), slint::PlatformError> {
         base_font: Cell::new(cfg.font.size),
         config_path: cli.config.clone(),
         ed: RefCell::new(Editor::new(cfg)),
+        recovery: RefCell::default(),
         busy: Cell::new(false),
     });
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
@@ -641,6 +647,18 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    let backup = slint::Timer::default();
+    {
+        let a = app.clone();
+        backup.start(slint::TimerMode::Repeated, Duration::from_secs(5), move || {
+            let result = a.recovery.borrow_mut().tick(&a.ed.borrow());
+            if let Err(e) = result {
+                a.ed.borrow_mut().flash(format!("Recovery backup failed: {e}"));
+                a.refresh();
+            }
+        });
+    }
+
     // -- open CLI files after the window is up (first paint is never delayed by file I/O)
     {
         let a = app.clone();
@@ -661,6 +679,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 if let Some(i) = first {
                     ed.switch_to(i);
                     ed.ensure_cursor_visible();
+                }
+                if let Err(e) = a.recovery.borrow_mut().restore(&mut ed) {
+                    errors.push(format!("Recovery failed: {e}"));
                 }
                 if let Some(e) = errors.first() {
                     ed.flash(e.clone());

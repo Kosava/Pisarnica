@@ -28,9 +28,11 @@ impl LineEnding {
     }
 }
 
-/// Size + mtime snapshot used to detect external modification.
+/// File identity and timestamp snapshot used to detect external modification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DiskStamp {
+    identity: (u64, u64),
+    changed: (i64, i64),
     mtime: Option<SystemTime>,
     len: u64,
 }
@@ -38,7 +40,12 @@ pub struct DiskStamp {
 impl DiskStamp {
     pub fn of(path: &Path) -> Option<DiskStamp> {
         let m = fs::metadata(path).ok()?;
-        Some(DiskStamp { mtime: m.modified().ok(), len: m.len() })
+        Some(DiskStamp {
+            identity: (m.dev(), m.ino()),
+            changed: (m.ctime(), m.ctime_nsec()),
+            mtime: m.modified().ok(),
+            len: m.len(),
+        })
     }
 }
 

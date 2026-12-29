@@ -1276,7 +1276,7 @@ impl Editor {
             None => format!("{}{} — {}", title, if dirty { " *" } else { "" }, crate::config::APP_TITLE),
         };
         let banner = match d.external {
-            Some(External::Modified) => format!("“{title}” was changed on disk."),
+            Some(External::Modified(_)) => format!("“{title}” was changed on disk."),
             Some(External::Deleted) => format!("“{title}” was deleted from disk."),
             None => String::new(),
         };
