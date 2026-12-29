@@ -1,0 +1,148 @@
+import { Theme } from "theme.slint";
+import { TabData } from "types.slint";
+import { FlatButton } from "widgets.slint";
+
+export component TabBar inherits Rectangle {
+    in property <[TabData]> tabs;
+    in property <int> active;
+    in-out property <length> scroll-x: 0px;
+    callback activate(int);
+    callback close(int);
+    callback new-tab();
+    callback move-tab(int, int);
+
+    property <length> tab-w: 180px;
+    property <length> overflow: Math.max(0px, root.tabs.length * root.tab-w - area.width);
+
+    height: 32px;
+    background: Theme.chrome-bg;
+
+    // Keep the active tab inside the visible strip whenever it changes.
+    changed active => { root.reveal(); }
+    changed tabs => { root.reveal(); }
+    public function reveal() {
+        if (root.active * root.tab-w < -root.scroll-x) {
+            root.scroll-x = -(root.active * root.tab-w);
+        } else if ((root.active + 1) * root.tab-w > -root.scroll-x + area.width) {
+            root.scroll-x = area.width - (root.active + 1) * root.tab-w;
+        }
+        root.scroll-x = Math.clamp(root.scroll-x, -root.overflow, 0px);
+    }
+
+    area := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width - 34px;
+        height: parent.height;
+        clip: true;
+
+        // Wheel over the strip scrolls it horizontally.
+        TouchArea {
+            scroll-event(e) => {
+                root.scroll-x = Math.clamp(root.scroll-x + e.delta-y + e.delta-x, -root.overflow, 0px);
+                accept
+            }
+        }
+
+        Rectangle {
+            x: root.scroll-x;
+            width: root.tabs.length * root.tab-w;
+            height: parent.height;
+
+            for tab[i] in root.tabs : Rectangle {
+                property <bool> is-active: i == root.active;
+                property <length> drag-dx: 0px;
+                property <bool> dragging: false;
+                x: i * root.tab-w + (self.dragging ? self.drag-dx : 0px);
+                z: self.dragging ? 10 : 0;
+                opacity: self.dragging ? 0.85 : 1.0;
+                width: root.tab-w;
+                height: parent.height;
+                background: is-active ? Theme.bg : (ta.has-hover ? Theme.hover : transparent);
+
+                if is-active : Rectangle {
+                    y: 0;
+                    height: 2px;
+                    background: Theme.accent;
+                }
+                Rectangle {
+                    x: parent.width - 1px;
+                    width: 1px;
+                    background: Theme.border;
+                }
+                ta := TouchArea {
+                    property <length> press-x: 0px;
+                    moved => {
+                        if (self.pressed) {
+                            // The tab follows the pointer, so mouse-x is relative to the
+                            // already-displaced tab: accumulate the per-event delta.
+                            let delta = self.mouse-x - self.press-x;
+                            drag-dx = Math.clamp(drag-dx + delta, -(i * root.tab-w), (root.tabs.length - 1 - i) * root.tab-w);
+                            if (drag-dx > 6px || drag-dx < -6px) {
+                                dragging = true;
+                            }
+                        }
+                    }
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                            self.press-x = self.mouse-x;
+                            drag-dx = 0px;
+                            root.activate(i);
+                        }
+                        if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left && dragging) {
+                            let target = Math.clamp(Math.round((i * root.tab-w + drag-dx) / root.tab-w), 0, root.tabs.length - 1);
+                            dragging = false;
+                            drag-dx = 0px;
+                            if (target != i) {
+                                root.move-tab(i, target);
+                            }
+                        }
+                        if (e.kind == PointerEventKind.up && e.button == PointerEventButton.middle) {
+                            root.close(i);
+                        }
+                    }
+                }
+                Text {
+                    x: 12px;
+                    width: parent.width - 42px;
+                    height: parent.height;
+                    text: tab.title;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    color: is-active ? Theme.fg : Theme.chrome-fg;
+                    font-size: Theme.ui-font-size;
+                    font-family: Theme.ui-font-family;
+                }
+                Rectangle {
+                    x: parent.width - 26px;
+                    y: (parent.height - self.height) / 2;
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 3px;
+                    background: cta.has-hover ? Theme.accent.with-alpha(0.3) : transparent;
+                    if tab.dirty || is-active || ta.has-hover || cta.has-hover : Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: (tab.dirty && !ta.has-hover && !cta.has-hover) ? "●" : "×";
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        color: (tab.dirty && !cta.has-hover) ? Theme.accent : Theme.chrome-fg;
+                        font-size: Theme.ui-font-size + 1px;
+                        font-family: Theme.ui-font-family;
+                    }
+                    cta := TouchArea {
+                        clicked => { root.close(i); }
+                    }
+                }
+            }
+        }
+    }
+
+    FlatButton {
+        x: parent.width - 32px;
+        y: (parent.height - self.height) / 2;
+        width: 28px;
+        text: "+";
+        clicked => { root.new-tab(); }
+    }
+}

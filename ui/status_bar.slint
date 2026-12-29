@@ -1,0 +1,65 @@
+import { Theme } from "theme.slint";
+
+component StatusItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> clickable: false;
+    callback clicked();
+    min-width: label.preferred-width;
+    preferred-width: label.preferred-width;
+    background: (clickable && ta.has-hover) ? Theme.hover : transparent;
+    label := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: Theme.chrome-fg;
+        font-size: Theme.ui-font-size;
+        font-family: Theme.ui-font-family;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.clickable;
+        mouse-cursor: root.clickable ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component StatusBar inherits Rectangle {
+    in property <string> message;
+    in property <string> position;
+    in property <string> selection;
+    in property <string> indent;
+    in property <string> encoding;
+    in property <string> eol;
+    in property <string> language;
+    callback eol-clicked();
+    callback indent-clicked();
+
+    height: 24px;
+    background: Theme.chrome-bg;
+
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.border;
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 18px;
+        Text {
+            text: root.message;
+            color: Theme.warn-fg;
+            font-size: Theme.ui-font-size;
+            font-family: Theme.ui-font-family;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        StatusItem { text: root.selection; }
+        StatusItem { text: root.position; }
+        StatusItem { text: root.indent; clickable: true; clicked => { root.indent-clicked(); } }
+        StatusItem { text: root.encoding; }
+        StatusItem { text: root.eol; clickable: true; clicked => { root.eol-clicked(); } }
+        StatusItem { text: root.language; }
+    }
+}

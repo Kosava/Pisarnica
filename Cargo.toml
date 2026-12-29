@@ -1,0 +1,40 @@
+[package]
+name = "pisarnica"
+version = "0.1.0"
+edition = "2021"
+description = "A tiny, fast plain-text / code editor (Rust + Slint)"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+# UI: winit backend only (X11 + Wayland), no Qt, no Skia. Both renderers are
+# compiled in; pick one at runtime via `[ui] renderer` in config.toml.
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "backend-winit-x11",
+    "backend-winit-wayland",
+    "renderer-femtovg",
+    "renderer-software",
+    "image-default-formats",
+] }
+# Text buffer. Only \n / \r\n are treated as line breaks (no "unicode_lines").
+ropey = { version = "1.6", default-features = false, features = ["simd"] }
+encoding_rs = "0.8"
+# Syntax parsing only (no themes, no HTML): colours come from our own palette.
+# `regex-fancy` = pure-Rust regex engine, no C dependency (onig).
+syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

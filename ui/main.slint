@@ -1,0 +1,413 @@
+import { Theme } from "theme.slint";
+import { LineData, SpanData, RectData, TabData, MenuEntry } from "types.slint";
+import { FlatButton, MenuBarButton, MenuPanel } from "widgets.slint";
+import { TabBar } from "tab_bar.slint";
+import { PrefsDialog } from "prefs.slint";
+import { PrefsData } from "types.slint";
+import { EditorView } from "editor_view.slint";
+import { FindBar } from "find_bar.slint";
+import { StatusBar } from "status_bar.slint";
+
+export { Theme, LineData, SpanData, RectData, TabData, MenuEntry }
+
+export component AppWindow inherits Window {
+    title: root.window-title;
+    icon: @image-url("../assets/icon-256.png");
+    background: Theme.bg;
+    preferred-width: 1000px;
+    preferred-height: 700px;
+    min-width: 360px;
+    min-height: 220px;
+
+    // ---- data pushed from Rust -------------------------------------------
+    in property <string> window-title: "Pisarnica";
+    in-out property <bool> menubar-visible: true;
+    in property <[TabData]> tabs;
+    in property <int> active-tab;
+    in property <[LineData]> lines;
+    in property <[RectData]> selections;
+    in property <[RectData]> matches;
+    in property <int> current-row: -1;
+    in property <int> current-number;
+    in property <int> cursor-row: -1;
+    in property <int> cursor-col;
+    in property <int> gutter-digits: 3;
+    in property <float> sub-x;
+    in property <float> sub-y;
+    in property <float> thumb-pos;
+    in property <float> thumb-size: 1;
+    in property <float> hthumb-pos: 0;
+    in property <float> hthumb-size: 1;
+    in property <bool> wrap-on: false;
+    in property <int> activity;
+    in property <string> banner-text;
+    in property <string> find-status;
+    in property <bool> find-no-match;
+    in property <string> st-message;
+    in property <string> st-position;
+    in property <string> st-selection;
+    in property <string> st-indent;
+    in property <string> st-encoding;
+    in property <string> st-eol;
+    in property <string> st-language;
+    in-out property <bool> find-visible: false;
+    in property <bool> theme-dark: true;
+
+    // ---- events sent to Rust ------------------------------------------------
+    callback action(string);
+    callback editor-key(string, bool, bool, bool, bool) -> bool;
+    callback global-key(string, bool, bool, bool, bool) -> bool;
+    callback mouse-down(length, length, bool);
+    callback mouse-drag(length, length);
+    callback mouse-up();
+    callback right-click(length, length);
+    callback tab-moved(int, int);
+    callback prefs-apply(PrefsData);
+    callback prefs-open-config();
+    callback scrolled(length, length, bool, bool);
+    callback scroll-to(float);
+    callback hscroll-to(float);
+    callback gutter-down(length, bool);
+    callback gutter-drag(length);
+    callback viewport-changed(length, length, length, length);
+    callback tab-activated(int);
+    callback tab-closed(int);
+    callback find-edited(string);
+    callback find-next();
+    callback find-prev();
+    callback find-case(bool);
+    callback replace-one(string);
+    callback replace-all(string);
+    callback find-closed();
+
+    // ---- functions Rust can call ------------------------------------------
+    public function focus-editor() { editor.focus-editor(); }
+    public function show-prefs(d: PrefsData) {
+        prefs.load(d);
+        root.prefs-visible = true;
+    }
+    in-out property <bool> prefs-visible: false;
+    public function show-find(replace: bool, prefill: string, use-prefill: bool) {
+        root.find-visible = true;
+        find-bar.replace-mode = replace;
+        if (use-prefill) {
+            find-bar.set-query(prefill);
+        }
+        find-bar.focus-find();
+    }
+    public function hide-find() { root.find-visible = false; }
+    // Slint exposes no clipboard API to Rust, so a hidden TextInput bridges it.
+    public function clipboard-copy(text: string) {
+        clip.text = text;
+        clip.select-all();
+        clip.copy();
+    }
+    public function clipboard-paste() -> string {
+        clip.text = "";
+        clip.paste();
+        return clip.text;
+    }
+
+    property <[MenuEntry]> encoding-menu: [
+        { id: "reopen-utf-8", label: "Reopen as UTF-8" },
+        { id: "reopen-windows-1250", label: "Reopen as Windows-1250" },
+        { id: "reopen-iso-8859-2", label: "Reopen as ISO-8859-2" },
+        { separator: true },
+        { id: "convert-utf-8", label: "Convert to UTF-8" },
+        { id: "convert-windows-1250", label: "Convert to Windows-1250" },
+        { id: "convert-iso-8859-2", label: "Convert to ISO-8859-2" }
+    ];
+    property <[MenuEntry]> file-menu: [
+        { id: "new", label: "New", shortcut: "Ctrl+N" },
+        { id: "open", label: "Open…", shortcut: "Ctrl+O" },
+        { id: "save", label: "Save", shortcut: "Ctrl+S" },
+        { id: "save-as", label: "Save As…", shortcut: "Ctrl+Shift+S" },
+        { separator: true },
+        { id: "reload-file", label: "Reload from Disk" },
+        { id: "close-tab", label: "Close Tab", shortcut: "Ctrl+W" },
+        { id: "quit", label: "Quit", shortcut: "Ctrl+Q" },
+    ];
+    property <[MenuEntry]> edit-menu: [
+        { id: "undo", label: "Undo", shortcut: "Ctrl+Z" },
+        { id: "redo", label: "Redo", shortcut: "Ctrl+Y" },
+        { separator: true },
+        { id: "cut", label: "Cut", shortcut: "Ctrl+X" },
+        { id: "copy", label: "Copy", shortcut: "Ctrl+C" },
+        { id: "paste", label: "Paste", shortcut: "Ctrl+V" },
+        { id: "select-all", label: "Select All", shortcut: "Ctrl+A" },
+        { separator: true },
+        { id: "duplicate-line", label: "Duplicate Line", shortcut: "Ctrl+D" },
+        { id: "delete-line", label: "Delete Line", shortcut: "Ctrl+Shift+K" },
+        { id: "move-up", label: "Move Line Up", shortcut: "Alt+Up" },
+        { id: "move-down", label: "Move Line Down", shortcut: "Alt+Down" },
+        { separator: true },
+        { id: "preferences", label: "Preferences…" },
+        { id: "open-config", label: "Edit config.toml" },
+    ];
+    property <[MenuEntry]> search-menu: [
+        { id: "find", label: "Find…", shortcut: "Ctrl+F" },
+        { id: "replace", label: "Find and Replace…", shortcut: "Ctrl+H" },
+        { id: "find-next", label: "Find Next", shortcut: "F3" },
+        { id: "find-prev", label: "Find Previous", shortcut: "Shift+F3" },
+    ];
+    property <[MenuEntry]> view-menu: [
+        { id: "zoom-in", label: "Zoom In", shortcut: "Ctrl++" },
+        { id: "zoom-out", label: "Zoom Out", shortcut: "Ctrl+-" },
+        { id: "zoom-reset", label: "Reset Zoom", shortcut: "Ctrl+0" },
+        { separator: true },
+        { id: "toggle-wrap", label: "Word Wrap", shortcut: "Alt+Z", checked: root.wrap-on },
+        { id: "toggle-menubar", label: "Toggle Menu Bar", shortcut: "Ctrl+Shift+M" },
+        { id: "toggle-eol", label: "Toggle LF / CRLF" },
+        { id: "toggle-indent", label: "Toggle Spaces / Tabs" },
+        { separator: true },
+        { id: "theme-dark", label: "Dark theme", checked: root.theme-dark },
+        { id: "theme-light", label: "Light theme", checked: !root.theme-dark },
+        { separator: true },
+        { id: "reload-config", label: "Reload Config" },
+    ];
+
+    property <[MenuEntry]> context-menu: [
+        { id: "undo", label: "Undo", shortcut: "Ctrl+Z" },
+        { id: "redo", label: "Redo", shortcut: "Ctrl+Y" },
+        { separator: true },
+        { id: "cut", label: "Cut", shortcut: "Ctrl+X" },
+        { id: "copy", label: "Copy", shortcut: "Ctrl+C" },
+        { id: "paste", label: "Paste", shortcut: "Ctrl+V" },
+        { separator: true },
+        { id: "select-all", label: "Select All", shortcut: "Ctrl+A" },
+        { id: "find", label: "Find…", shortcut: "Ctrl+F" },
+    ];
+
+    // In-window menu state (shared by the menu bar and the context menu).
+    property <bool> menu-open: false;
+    property <bool> menu-from-bar: false;
+    property <int> menu-index: -1;
+    property <[MenuEntry]> menu-entries;
+    property <length> menu-x: 0px;
+    property <length> menu-y: 0px;
+    function open-bar-menu(i: int, x: length) {
+        root.menu-index = i;
+        root.menu-from-bar = true;
+        root.menu-x = x;
+        root.menu-y = 28px;
+        root.menu-entries = i == 0 ? root.file-menu : i == 1 ? root.edit-menu : i == 2 ? root.search-menu : i == 3 ? root.view-menu : root.encoding-menu;
+        root.menu-open = true;
+    }
+    function open-context-menu(wx: length, wy: length) {
+        root.menu-index = -1;
+        root.menu-from-bar = false;
+        root.menu-x = Math.max(0px, Math.min(wx, root.width - 296px));
+        root.menu-y = Math.max(0px, Math.min(wy, root.height - 270px));
+        root.menu-entries = root.context-menu;
+        root.menu-open = true;
+    }
+    function close-menu() {
+        root.menu-open = false;
+        root.menu-index = -1;
+        editor.focus-editor();
+    }
+
+    // Root scope: global shortcuts bubble up here from the editor and from the find bar.
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(e) => {
+            if (root.global-key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt, e.modifiers.meta)) {
+                accept
+            } else {
+                reject
+            }
+        }
+
+        VerticalLayout {
+            spacing: 0px;
+
+            if root.menubar-visible : Rectangle {
+                height: 28px;
+                background: Theme.chrome-bg;
+                HorizontalLayout {
+                    padding-left: 4px;
+                    spacing: 0px;
+                    alignment: start;
+                    MenuBarButton {
+                        title: "File";
+                        open: root.menu-open && root.menu-index == 0;
+                        pressed(x) => { if (root.menu-open && root.menu-index == 0) { root.close-menu(); } else { root.open-bar-menu(0, x); } }
+                        hovered(x) => { if (root.menu-open && root.menu-from-bar && root.menu-index != 0) { root.open-bar-menu(0, x); } }
+                    }
+                    MenuBarButton {
+                        title: "Edit";
+                        open: root.menu-open && root.menu-index == 1;
+                        pressed(x) => { if (root.menu-open && root.menu-index == 1) { root.close-menu(); } else { root.open-bar-menu(1, x); } }
+                        hovered(x) => { if (root.menu-open && root.menu-from-bar && root.menu-index != 1) { root.open-bar-menu(1, x); } }
+                    }
+                    MenuBarButton {
+                        title: "Search";
+                        open: root.menu-open && root.menu-index == 2;
+                        pressed(x) => { if (root.menu-open && root.menu-index == 2) { root.close-menu(); } else { root.open-bar-menu(2, x); } }
+                        hovered(x) => { if (root.menu-open && root.menu-from-bar && root.menu-index != 2) { root.open-bar-menu(2, x); } }
+                    }
+                    MenuBarButton {
+                        title: "View";
+                        open: root.menu-open && root.menu-index == 3;
+                        pressed(x) => { if (root.menu-open && root.menu-index == 3) { root.close-menu(); } else { root.open-bar-menu(3, x); } }
+                        hovered(x) => { if (root.menu-open && root.menu-from-bar && root.menu-index != 3) { root.open-bar-menu(3, x); } }
+                    }
+                    MenuBarButton {
+                        title: "Encoding";
+                        open: root.menu-open && root.menu-index == 4;
+                        pressed(x) => { if (root.menu-open && root.menu-index == 4) { root.close-menu(); } else { root.open-bar-menu(4, x); } }
+                        hovered(x) => { if (root.menu-open && root.menu-from-bar && root.menu-index != 4) { root.open-bar-menu(4, x); } }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.border;
+                }
+            }
+
+            TabBar {
+                tabs: root.tabs;
+                active: root.active-tab;
+                activate(i) => { root.tab-activated(i); }
+                close(i) => { root.tab-closed(i); }
+                new-tab => { root.action("new"); }
+                move-tab(from, to) => { root.tab-moved(from, to); }
+            }
+
+            if root.banner-text != "" : Rectangle {
+                height: 30px;
+                background: Theme.warn-bg;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 8px;
+                    padding-top: 3px;
+                    padding-bottom: 3px;
+                    spacing: 6px;
+                    Text {
+                        text: root.banner-text;
+                        color: Theme.warn-fg;
+                        font-size: Theme.ui-font-size;
+                        font-family: Theme.ui-font-family;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    FlatButton { text: "Reload"; clicked => { root.action("reload-file"); } }
+                    FlatButton { text: "Keep my version"; clicked => { root.action("keep-mine"); } }
+                }
+            }
+
+            editor := EditorView {
+                vertical-stretch: 1;
+                lines: root.lines;
+                selections: root.selections;
+                matches: root.matches;
+                current-row: root.current-row;
+                current-number: root.current-number;
+                cursor-row: root.cursor-row;
+                cursor-col: root.cursor-col;
+                gutter-digits: root.gutter-digits;
+                sub-x: root.sub-x;
+                sub-y: root.sub-y;
+                thumb-pos: root.thumb-pos;
+                thumb-size: root.thumb-size;
+                activity: root.activity;
+
+                key(t, c, s, a, m) => { return root.editor-key(t, c, s, a, m); }
+                mouse-down(x, y, s) => { root.mouse-down(x, y, s); }
+                mouse-drag(x, y) => { root.mouse-drag(x, y); }
+                mouse-up => { root.mouse-up(); }
+                right-click(x, y, wx, wy) => {
+                    root.right-click(x, y);
+                    root.open-context-menu(wx, wy);
+                }
+                scrolled(dx, dy, c, s) => { root.scrolled(dx, dy, c, s); }
+                scroll-to(f) => { root.scroll-to(f); }
+                hscroll-to(f) => { root.hscroll-to(f); }
+                gutter-down(y, s) => { root.gutter-down(y, s); }
+                gutter-drag(y) => { root.gutter-drag(y); }
+                hthumb-pos: root.hthumb-pos;
+                hthumb-size: root.hthumb-size;
+                viewport-changed(w, h, cw, lh) => { root.viewport-changed(w, h, cw, lh); }
+            }
+
+            find-bar := FindBar {
+                visible: root.find-visible;
+                min-height: root.find-visible ? (self.replace-mode ? 72px : 40px) : 0px;
+                max-height: root.find-visible ? (self.replace-mode ? 72px : 40px) : 0px;
+                status: root.find-status;
+                no-match: root.find-no-match;
+                find-edited(t) => { root.find-edited(t); }
+                next => { root.find-next(); }
+                prev => { root.find-prev(); }
+                replace-one(t) => { root.replace-one(t); }
+                replace-all(t) => { root.replace-all(t); }
+                case-toggled(on) => { root.find-case(on); }
+                close => { root.find-closed(); }
+            }
+
+            StatusBar {
+                message: root.st-message;
+                position: root.st-position;
+                selection: root.st-selection;
+                indent: root.st-indent;
+                encoding: root.st-encoding;
+                eol: root.st-eol;
+                language: root.st-language;
+                eol-clicked => { root.action("toggle-eol"); }
+                indent-clicked => { root.action("toggle-indent"); }
+            }
+        }
+
+        // Click-away layer + the open menu (drawn above everything else).
+        if root.menu-open : TouchArea {
+            x: 0px;
+            y: root.menu-from-bar ? 28px : 0px;
+            width: parent.width;
+            height: parent.height - self.y;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    root.close-menu();
+                }
+            }
+        }
+        if root.menu-open : MenuPanel {
+            x: root.menu-x;
+            y: root.menu-y;
+            entries: root.menu-entries;
+            activated(id) => {
+                root.menu-open = false;
+                root.menu-index = -1;
+                root.action(id);
+            }
+        }
+
+        prefs := PrefsDialog {
+            visible: root.prefs-visible;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            apply(d) => {
+                root.prefs-visible = false;
+                root.prefs-apply(d);
+                root.focus-editor();
+            }
+            cancel => { root.prefs-visible = false; root.focus-editor(); }
+            edit-config => { root.prefs-visible = false; root.prefs-open-config(); }
+        }
+
+        clip := TextInput {
+            x: -100px;
+            y: -100px;
+            width: 10px;
+            height: 10px;
+            single-line: false;
+            opacity: 0;
+        }
+    }
+
+    init => { editor.focus-editor(); }
+}

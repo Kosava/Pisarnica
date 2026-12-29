@@ -1,0 +1,176 @@
+import { Theme } from "theme.slint";
+import { MenuEntry } from "types.slint";
+
+export component FlatButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: label.preferred-width + 18px;
+    height: 24px;
+    border-radius: 3px;
+    background: !root.enabled ? transparent
+        : ta.pressed ? Theme.accent.with-alpha(0.35)
+        : (ta.has-hover || root.active) ? Theme.hover
+        : transparent;
+
+    label := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.enabled ? Theme.chrome-fg : Theme.gutter-fg;
+        font-size: Theme.ui-font-size;
+        font-family: Theme.ui-font-family;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component ThemedInput inherits Rectangle {
+    in-out property <string> text <=> ti.text;
+    in property <string> placeholder;
+    in property <bool> error: false;
+    out property <bool> has-focus: ti.has-focus;
+    callback accepted();
+    callback edited(string);
+
+    public function focus-input() {
+        ti.focus();
+        ti.select-all();
+    }
+
+    height: 26px;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: root.error ? Theme.error : ti.has-focus ? Theme.accent : Theme.border;
+    background: Theme.input-bg;
+    clip: true;
+
+    if ti.text == "" && !ti.has-focus : Text {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.gutter-fg;
+        font-size: Theme.ui-font-size;
+        font-family: Theme.ui-font-family;
+        vertical-alignment: center;
+    }
+    ti := TextInput {
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        vertical-alignment: center;
+        color: Theme.fg;
+        font-size: Theme.ui-font-size;
+        font-family: Theme.ui-font-family;
+        selection-background-color: Theme.selection;
+        selection-foreground-color: Theme.fg;
+        single-line: true;
+        accepted => { root.accepted(); }
+        edited => { root.edited(self.text); }
+    }
+}
+
+// Menu-bar title. Menus are drawn *inside* the window (see MenuPanel) rather than as
+// PopupWindow surfaces, which compositors/WMs without full xdg_popup support can hang on.
+export component MenuBarButton inherits Rectangle {
+    in property <string> title;
+    in property <bool> open: false;
+    callback pressed(length);
+    callback hovered(length);
+
+    width: label.preferred-width + 22px;
+    height: 100%;
+    background: (root.open || ta.has-hover) ? Theme.hover : transparent;
+
+    label := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.title;
+        color: Theme.chrome-fg;
+        font-size: Theme.ui-font-size;
+        font-family: Theme.ui-font-family;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        clicked => { root.pressed(root.absolute-position.x); }
+        changed has-hover => {
+            if (self.has-hover) {
+                root.hovered(root.absolute-position.x);
+            }
+        }
+    }
+}
+
+export component MenuPanel inherits Rectangle {
+    in property <[MenuEntry]> entries;
+    callback activated(string);
+
+    width: 290px;
+    height: lay.preferred-height + 10px;
+    background: Theme.popup-bg;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 4px;
+    drop-shadow-blur: 12px;
+    drop-shadow-color: #00000066;
+    drop-shadow-offset-y: 3px;
+
+    lay := VerticalLayout {
+        padding: 5px;
+        spacing: 0px;
+        for entry in root.entries : Rectangle {
+            height: entry.separator ? 9px : 26px;
+            if entry.separator : Rectangle {
+                y: 4px;
+                height: 1px;
+                background: Theme.border;
+            }
+            if !entry.separator : Rectangle {
+                border-radius: 3px;
+                background: item-ta.has-hover ? Theme.accent.with-alpha(0.3) : transparent;
+                Text {
+                    x: 4px;
+                    width: 16px;
+                    height: parent.height;
+                    text: entry.checked ? "✓" : "";
+                    color: Theme.accent;
+                    font-size: Theme.ui-font-size;
+                    vertical-alignment: center;
+                }
+                Text {
+                    x: 22px;
+                    width: parent.width - 32px;
+                    height: parent.height;
+                    text: entry.label;
+                    color: Theme.fg;
+                    font-size: Theme.ui-font-size;
+                    font-family: Theme.ui-font-family;
+                    vertical-alignment: center;
+                }
+                Text {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    height: parent.height;
+                    text: entry.shortcut;
+                    color: Theme.gutter-fg-active;
+                    font-size: Theme.ui-font-size - 1px;
+                    font-family: Theme.ui-font-family;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                item-ta := TouchArea {
+                    clicked => { root.activated(entry.id); }
+                }
+            }
+        }
+    }
+}

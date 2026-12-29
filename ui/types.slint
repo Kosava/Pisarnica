@@ -1,0 +1,48 @@
+// Plain data shared between the Rust view-model and the Slint views.
+
+// One coloured run of text on a line. `col` is a visual column relative to the
+// first visible column; `kind` indexes Theme.syntax.
+export struct SpanData {
+    col: int,
+    text: string,
+    kind: int,
+}
+
+export struct LineData {
+    number: int,
+    spans: [SpanData],
+}
+
+// A run of cells in viewport coordinates (selection / search match).
+export struct RectData {
+    row: int,
+    col: int,
+    cols: int,
+}
+
+export struct TabData {
+    title: string,
+    dirty: bool,
+}
+
+export struct MenuEntry {
+    id: string,
+    label: string,
+    shortcut: string,
+    separator: bool,
+    checked: bool,
+}
+
+export struct PrefsData {
+    dark: bool,
+    font-family: string,
+    font-size: int,
+    tab-width: int,
+    insert-spaces: bool,
+    auto-indent: bool,
+    highlight-line: bool,
+    syntax: bool,
+    check-external: bool,
+    show-menubar: bool,
+    word-wrap: bool,
+}

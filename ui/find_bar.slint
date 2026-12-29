@@ -1,0 +1,88 @@
+import { Theme } from "theme.slint";
+import { FlatButton, ThemedInput } from "widgets.slint";
+
+// Non-intrusive bottom bar. Second row (replace) only takes space in replace mode.
+export component FindBar inherits Rectangle {
+    in-out property <bool> replace-mode: false;
+    in-out property <bool> case-sensitive: false;
+    in property <string> status;
+    in property <bool> no-match: false;
+
+    callback find-edited(string);
+    callback next();
+    callback prev();
+    callback replace-one(string);
+    callback replace-all(string);
+    callback case-toggled(bool);
+    callback close();
+
+    public function focus-find() { find-input.focus-input(); }
+    public function focus-replace() { replace-input.focus-input(); }
+    public function set-query(t: string) { find-input.text = t; }
+
+    background: Theme.chrome-bg;
+
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.border;
+    }
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        padding-top: 7px;
+        padding-bottom: 6px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            height: 26px;
+            find-input := ThemedInput {
+                min-width: 200px;
+                preferred-width: 300px;
+                max-width: 420px;
+                placeholder: "Find";
+                error: root.no-match;
+                edited(t) => { root.find-edited(t); }
+                accepted => { root.next(); }
+            }
+            FlatButton { text: "▲"; clicked => { root.prev(); } }
+            FlatButton { text: "▼"; clicked => { root.next(); } }
+            FlatButton {
+                text: "Aa";
+                active: root.case-sensitive;
+                clicked => {
+                    root.case-sensitive = !root.case-sensitive;
+                    root.case-toggled(root.case-sensitive);
+                }
+            }
+            Text {
+                text: root.status;
+                color: root.no-match ? Theme.error : Theme.chrome-fg;
+                font-size: Theme.ui-font-size;
+                font-family: Theme.ui-font-family;
+                vertical-alignment: center;
+                min-width: 80px;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            FlatButton { text: "×"; clicked => { root.close(); } }
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            height: root.replace-mode ? 26px : 0px;
+            visible: root.replace-mode;
+            replace-input := ThemedInput {
+                min-width: 200px;
+                preferred-width: 300px;
+                max-width: 420px;
+                placeholder: "Replace with";
+                accepted => { root.replace-one(self.text); }
+            }
+            FlatButton { text: "Replace"; clicked => { root.replace-one(replace-input.text); } }
+            FlatButton { text: "Replace all"; clicked => { root.replace-all(replace-input.text); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}

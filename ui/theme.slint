@@ -1,0 +1,36 @@
+// Every colour and font used by the UI lives here. Rust fills it from
+// ~/.config/pisarnica/config.toml at startup (and on "Reload config").
+export global Theme {
+    in-out property <color> bg: #1f2329;
+    in-out property <color> fg: #c8ccd4;
+    in-out property <color> chrome-bg: #181a1f;
+    in-out property <color> chrome-fg: #9da5b4;
+    in-out property <color> border: #2c313a;
+    in-out property <color> hover: #2a2f38;
+    in-out property <color> popup-bg: #252a33;
+    in-out property <color> input-bg: #14161a;
+    in-out property <color> gutter-bg: #1f2329;
+    in-out property <color> gutter-fg: #4b5263;
+    in-out property <color> gutter-fg-active: #9da5b4;
+    in-out property <color> current-line: #262b33;
+    in-out property <color> selection: #3e4a63;
+    in-out property <color> cursor: #528bff;
+    in-out property <color> find-match: #e5c07b44;
+    in-out property <color> accent: #61afef;
+    in-out property <color> warn-bg: #4a3b14;
+    in-out property <color> warn-fg: #e5c07b;
+    in-out property <color> error: #e06c75;
+    in-out property <color> scrollbar: #4b526388;
+
+    // Indexed by highlight::TokenClass:
+    // plain, comment, string, number, keyword, function, type, constant, operator, special
+    in-out property <[color]> syntax: [
+        #c8ccd4, #5c6370, #98c379, #d19a66, #c678dd,
+        #61afef, #e5c07b, #d19a66, #56b6c2, #e06c75,
+    ];
+
+    in-out property <string> font-family: "monospace";
+    in-out property <length> font-size: 14px;
+    in-out property <string> ui-font-family: "";
+    in-out property <length> ui-font-size: 13px;
+}

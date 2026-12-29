@@ -1,0 +1,51 @@
+# Maintainer: Alen
+# Lokalni build: stavi ovaj PKGBUILD u pisarnica/packaging/ i pokreni `makepkg -si` odatle.
+pkgname=pisarnica
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Tiny, fast plain-text and code editor (Rust + Slint, ropey, syntect)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/Kosava/Pisarnica'
+license=('MIT' 'Apache-2.0')
+depends=('fontconfig' 'libxkbcommon' 'libx11' 'wayland' 'gcc-libs' 'glibc')
+makedepends=('cargo')
+optdepends=('ttf-dejavu: default monospace font fallback'
+            'xdg-desktop-portal: native Open/Save dialogs'
+            'mesa: GPU (femtovg) renderer; otherwise use renderer = "software"')
+provides=('text-editor')
+options=('!lto')            # Cargo profil već ima thin LTO
+source=()                   # izvor je roditeljski direktorijum (../)
+sha256sums=()
+
+prepare() {
+    rm -rf "$srcdir/$pkgname"
+    mkdir -p "$srcdir/$pkgname"
+    cp -r "$startdir/../Cargo.toml" "$startdir/../Cargo.lock" "$startdir/../build.rs" \
+          "$startdir/../src" "$startdir/../ui" "$startdir/../assets" "$srcdir/$pkgname/"
+    cd "$srcdir/$pkgname"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$srcdir/$pkgname"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    cargo build --frozen --release
+}
+
+check() {
+    cd "$srcdir/$pkgname"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo test --frozen --release
+}
+
+package() {
+    cd "$srcdir/$pkgname"
+    install -Dm755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+    install -Dm644 "$startdir/$pkgname.desktop" "$pkgdir/usr/share/applications/$pkgname.desktop"
+    for n in 48 64 128 256; do
+        install -Dm644 "assets/icon-$n.png" "$pkgdir/usr/share/icons/hicolor/${n}x${n}/apps/$pkgname.png"
+    done
+    install -Dm644 assets/icon-64.png "$pkgdir/usr/share/pixmaps/$pkgname.png"
+}

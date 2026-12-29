@@ -1,0 +1,295 @@
+import { Theme } from "theme.slint";
+import { LineData, RectData } from "types.slint";
+
+// The editor surface. It owns no text: Rust hands it the *visible* lines
+// (already clipped to the visible columns) and it draws them on a character grid.
+//
+//   x = (col - sub-x) * char-w          y = (row - sub-y) * line-h
+//
+// `sub-x` / `sub-y` are the fractional parts of the scroll position, so scrolling
+// is smooth while the model only ever holds ~rows+2 lines.
+export component EditorView inherits Rectangle {
+    in property <[LineData]> lines;
+    in property <[RectData]> selections;
+    in property <[RectData]> matches;
+    in property <int> current-row: -1;
+    in property <int> current-number: 0;
+    in property <int> cursor-row: -1;
+    in property <int> cursor-col: 0;
+    in property <int> gutter-digits: 3;
+    in property <float> sub-x: 0;
+    in property <float> sub-y: 0;
+    in property <float> thumb-pos: 0;
+    in property <float> thumb-size: 1;
+    in property <int> activity: 0;
+    in property <float> hthumb-pos: 0;
+    in property <float> hthumb-size: 1;
+
+    // Metrics reported back to Rust.
+    out property <length> char-w: probe.preferred-width / 64;
+    out property <length> line-h: Math.round(Theme.font-size / 1px * 1.45) * 1px;
+    out property <length> text-w: text-area.width;
+    out property <length> text-h: text-area.height;
+    out property <bool> has-focus: fs.has-focus;
+
+    callback key(string, bool, bool, bool, bool) -> bool;
+    callback mouse-down(length, length, bool);
+    callback mouse-drag(length, length);
+    callback mouse-up();
+    // text-area coords (x, y) and window coords (wx, wy) of a right click
+    callback right-click(length, length, length, length);
+    callback scrolled(length, length, bool, bool);
+    callback scroll-to(float);
+    callback hscroll-to(float);
+    callback gutter-down(length, bool);
+    callback gutter-drag(length);
+    callback viewport-changed(length, length, length, length);
+
+    public function focus-editor() { fs.focus(); }
+    function report() { root.viewport-changed(root.text-w, root.text-h, root.char-w, root.line-h); }
+
+    property <length> gutter-w: root.char-w * (root.gutter-digits + 2);
+    property <length> bar-w: 16px;
+    property <bool> blink-on: true;
+
+    background: Theme.bg;
+    clip: true;
+
+    init => { root.report(); }
+    changed text-w => { root.report(); }
+    changed text-h => { root.report(); }
+    changed char-w => { root.report(); }
+    changed line-h => { root.report(); }
+    changed activity => { root.blink-on = true; }
+
+    // Invisible probe: 64 'M's give the exact advance of one cell of the editor font.
+    probe := Text {
+        x: -10000px;
+        visible: false;
+        wrap: no-wrap;
+        text: "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM";
+        font-family: Theme.font-family;
+        font-size: Theme.font-size;
+    }
+
+    Timer {
+        interval: 530ms;
+        running: fs.has-focus;
+        triggered => { root.blink-on = !root.blink-on; }
+    }
+
+    fs := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        key-pressed(e) => {
+            if (root.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt, e.modifiers.meta)) {
+                accept
+            } else {
+                reject
+            }
+        }
+
+        // ---- gutter: numbers come from the same model as the text, so they can never drift
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.gutter-w;
+            height: parent.height - root.bar-w;
+            background: Theme.gutter-bg;
+            clip: true;
+
+            for line[i] in root.lines : Text {
+                x: 0;
+                y: (i - root.sub-y) * root.line-h;
+                width: root.gutter-w - root.char-w;
+                height: root.line-h;
+                text: line.number > 0 ? "\{line.number}" : "";
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                color: line.number == root.current-number ? Theme.gutter-fg-active : Theme.gutter-fg;
+                font-family: Theme.font-family;
+                font-size: Theme.font-size;
+            }
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                background: Theme.border;
+            }
+            // click = select line, drag = select several lines
+            TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                        fs.focus();
+                        root.gutter-down(self.mouse-y, e.modifiers.shift);
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.gutter-drag(self.mouse-y);
+                    }
+                }
+            }
+        }
+
+        // ---- text area
+        text-area := Rectangle {
+            x: root.gutter-w;
+            y: 0;
+            width: parent.width - root.gutter-w - root.bar-w;
+            height: parent.height - root.bar-w;
+            clip: true;
+
+            if root.current-row >= 0 : Rectangle {
+                y: (root.current-row - root.sub-y) * root.line-h;
+                width: parent.width;
+                height: root.line-h;
+                background: Theme.current-line;
+            }
+            for m in root.matches : Rectangle {
+                x: (m.col - root.sub-x) * root.char-w;
+                y: (m.row - root.sub-y) * root.line-h;
+                width: m.cols * root.char-w;
+                height: root.line-h;
+                background: Theme.find-match;
+            }
+            for s in root.selections : Rectangle {
+                x: (s.col - root.sub-x) * root.char-w;
+                y: (s.row - root.sub-y) * root.line-h;
+                width: s.cols * root.char-w;
+                height: root.line-h;
+                background: Theme.selection;
+            }
+            for line[i] in root.lines : Rectangle {
+                y: (i - root.sub-y) * root.line-h;
+                width: parent.width;
+                height: root.line-h;
+                for span in line.spans : Text {
+                    x: (span.col - root.sub-x) * root.char-w;
+                    y: 0;
+                    width: self.preferred-width;
+                    height: root.line-h;
+                    text: span.text;
+                    color: Theme.syntax[span.kind];
+                    font-family: Theme.font-family;
+                    font-size: Theme.font-size;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                }
+            }
+            if root.cursor-row >= 0 && fs.has-focus && root.blink-on : Rectangle {
+                x: (root.cursor-col - root.sub-x) * root.char-w;
+                y: (root.cursor-row - root.sub-y) * root.line-h;
+                width: 2px;
+                height: root.line-h;
+                background: Theme.cursor;
+            }
+
+            TouchArea {
+                mouse-cursor: MouseCursor.text;
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                        fs.focus();
+                        root.mouse-down(self.mouse-x, self.mouse-y, e.modifiers.shift);
+                    }
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                        root.mouse-up();
+                    }
+                    if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                        fs.focus();
+                        root.right-click(self.mouse-x, self.mouse-y, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.mouse-drag(self.mouse-x, self.mouse-y);
+                    }
+                }
+                scroll-event(e) => {
+                    root.scrolled(e.delta-x, e.delta-y, e.modifiers.control, e.modifiers.shift);
+                    accept
+                }
+            }
+        }
+
+        // gutter-coloured corner under the line numbers
+        Rectangle {
+            x: 0;
+            y: parent.height - root.bar-w;
+            width: root.gutter-w;
+            height: root.bar-w;
+            background: Theme.gutter-bg;
+        }
+
+        // ---- horizontal scrollbar
+        Rectangle {
+            x: root.gutter-w;
+            y: parent.height - root.bar-w;
+            width: parent.width - root.gutter-w - root.bar-w;
+            height: root.bar-w;
+            property <length> thumb-w: Math.max(root.hthumb-size * self.width, 32px);
+            pure function frac-at(x: length) -> float {
+                return Math.clamp((x - self.thumb-w / 2) / Math.max(self.width - self.thumb-w, 1px), 0, 1);
+            }
+            background: Theme.scrollbar.with-alpha(0.12);
+            if root.hthumb-size < 1 : Rectangle {
+                y: 3px;
+                height: parent.height - 6px;
+                x: (root.hthumb-size >= 1 ? 0 : root.hthumb-pos / (1 - root.hthumb-size)) * (parent.width - parent.thumb-w);
+                width: parent.thumb-w;
+                border-radius: 3px;
+                background: hb.pressed ? Theme.scrollbar.brighter(0.4) : hb.has-hover ? Theme.scrollbar.brighter(0.2) : Theme.scrollbar;
+            }
+            hb := TouchArea {
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                        root.hscroll-to(parent.frac-at(self.mouse-x));
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.hscroll-to(parent.frac-at(self.mouse-x));
+                    }
+                }
+            }
+        }
+
+        // ---- vertical scrollbar
+        Rectangle {
+            x: parent.width - root.bar-w;
+            y: 0;
+            width: root.bar-w;
+            height: parent.height - root.bar-w;
+
+            property <length> thumb-h: Math.max(root.thumb-size * self.height, 24px);
+            property <float> frac: root.thumb-size >= 1 ? 0 : root.thumb-pos / (1 - root.thumb-size);
+            pure function frac-at(y: length) -> float {
+                return Math.clamp((y - self.thumb-h / 2) / Math.max(self.height - self.thumb-h, 1px), 0, 1);
+            }
+
+            Rectangle {
+                background: Theme.scrollbar.with-alpha(0.12);
+            }
+            if root.thumb-size < 1 : Rectangle {
+                x: 3px;
+                width: parent.width - 6px;
+                y: parent.frac * (parent.height - parent.thumb-h);
+                height: parent.thumb-h;
+                border-radius: 3px;
+                background: sb.pressed ? Theme.scrollbar.brighter(0.4) : sb.has-hover ? Theme.scrollbar.brighter(0.2) : Theme.scrollbar;
+            }
+            sb := TouchArea {
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                        root.scroll-to(parent.frac-at(self.mouse-y));
+                    }
+                }
+                moved => {
+                    if (self.pressed) {
+                        root.scroll-to(parent.frac-at(self.mouse-y));
+                    }
+                }
+            }
+        }
+    }
+}
